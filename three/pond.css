@@ -1,0 +1,68 @@
+:root {
+  color-scheme: dark;
+  font: 13px/1.4 "Trebuchet MS", sans-serif;
+  color: #edf3df;
+  background: #09272d;
+}
+body { margin: 0; }
+main { position: relative; height: 100vh; height: 100dvh; overflow: hidden; }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+header, nav, #fallback { position: absolute; }
+header { top: clamp(20px, 4vw, 54px); left: clamp(18px, 4vw, 62px); pointer-events: none; }
+h1 {
+  margin: 0;
+  font: 400 clamp(42px, 6vw, 86px)/.95 Georgia, serif;
+  letter-spacing: -.065em;
+  opacity: .74;
+  text-shadow: 0 2px 22px #09272d;
+}
+p { margin: 12px 0 0; }
+#instructions { color: #e0eddd; text-shadow: 0 1px 8px #09272d, 0 1px 8px #09272d; }
+.touch-instructions { display: none; }
+@media (pointer: coarse) {
+  main:not([data-input="mouse"]) .mouse-instructions { display: none; }
+  main:not([data-input="mouse"]) .touch-instructions { display: inline; }
+}
+main[data-input="touch"] .mouse-instructions { display: none; }
+main[data-input="touch"] .touch-instructions { display: inline; }
+nav {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  border: 1px solid #b3d2bd55;
+  border-radius: 999px;
+  background: #102a29e8;
+  box-shadow: 0 5px 24px #020e1866;
+}
+button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 clamp(10px, 3.4vw, 20px);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#feed { background: #e9d8a9; color: #243b2d; font-weight: bold; }
+#feed:hover { background: #f4e4b7; }
+button:hover { background: #bdd3b826; }
+button:focus-visible { outline: 2px solid #f8dc9c; outline-offset: 2px; }
+button[aria-pressed="false"] { color: #b3c9c3; text-decoration: line-through; }
+#rain { min-width: 88px; }
+#fallback {
+  top: 46%; left: 50%; transform: translateX(-50%); text-align: center;
+  width: min(85%, 30rem); pointer-events: none;
+}
+@media (max-width: 540px) {
+  #instructions { max-width: 260px; }
+  .bloom-instructions { display: block; }
+}
