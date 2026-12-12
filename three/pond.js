@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { createPondAudio } from './sound.js';
 import { createWakeField } from './wakes.js';
+import { createRainField } from './rain.js';
 
 const canvas = document.querySelector('canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 const scene = new THREE.Scene();
 const wakeField = createWakeField(scene);
+const rainField = createRainField(scene);
 const camera = new THREE.OrthographicCamera(0, 1, 0, -1, 1, 260);
 camera.position.z = 120;
 const clock = { time: 0, previous: performance.now() };
@@ -23,7 +25,7 @@ scene.add(hemisphere, light);
 let width = 1;
 let height = 1;
 const water = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
-  uniforms: { time: { value: 0 }, size: { value: new THREE.Vector2() } },
+  uniforms: { time: { value: 0 }, size: { value: new THREE.Vector2() }, rain: { value: 0 } },
   vertexShader: `
     varying vec2 uvWater;
     void main() {
@@ -32,6 +34,7 @@ const water = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMate
     }`,
   fragmentShader: `
     uniform float time;
+    uniform float rain;
     uniform vec2 size;
     varying vec2 uvWater;
 
@@ -61,6 +64,7 @@ const water = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMate
       color += vec3(.10,.25,.19) * caustics * pow(sunlight, 1.34) * (.07 + .24 * basin);
       color += vec3(.024,.057,.043) * sunlight * basin * (.35 + .65 * pool);
       color *= 1.0 - .56 * smoothstep(.34,.76,length((uvWater - .5) * vec2(.8,1.0)));
+      color = mix(color, color * vec3(.74,.82,.89) + vec3(.006,.010,.015) * basin, rain);
       gl_FragColor = vec4(color, 1.0);
       #include <colorspace_fragment>
     }`
@@ -73,7 +77,10 @@ function resize() {
   const previousHeight = height;
   width = canvas.clientWidth;
   height = canvas.clientHeight;
-  if (width !== previousWidth || height !== previousHeight) wakeField.clear();
+  if (width !== previousWidth || height !== previousHeight) {
+    wakeField.clear();
+    rainField.clear();
+  }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(width, height, false);
   camera.right = width;
@@ -82,10 +89,9 @@ function resize() {
   water.position.set(width / 2, -height / 2, -48);
   water.scale.set(width, height, 1);
   water.material.uniforms.size.value.set(width, height);
-  for (const item of [...fish, ...flowers, ...food, ...ripples, ...drops, ...scares]) {
+  for (const item of [...fish, ...flowers, ...food, ...ripples, ...scares]) {
     item.x *= width / previousWidth;
     item.y *= height / previousHeight;
-    if ('target' in item) item.target *= height / previousHeight;
   }
 }
 
@@ -101,7 +107,6 @@ const fish = [];
 const flowers = [];
 const food = [];
 const ripples = [];
-const drops = [];
 const scares = [];
 const fishColors = [
   { ivory: 0xffecd9, pigment: 0xc32d18, amount: 1 },
@@ -429,17 +434,48 @@ function updateFlower(flower, dt) {
   flower.leaf.rotation.z = flower.padAngle + Math.sin(time * .2 + flower.phase) * .16;
 }
 
-function makeRipple(x, y, strength = 1, trace = false) {
+const rippleStyles = {
+  splash: { duration: 1.8, colors: [0xc3e8d6, 0x88cbbe] },
+  trace: { duration: 1.12, colors: [0xb3eadc] },
+  rain: { duration: .94, colors: [0xc4ebe9, 0x8fbfc7, 0xe5f4e9] }
+};
+
+function makeRipple(x, y, strength = 1, kind = 'splash') {
+  const trace = kind === 'trace';
   if (trace && ripples.length >= 62) return;
   const group = new THREE.Group();
   group.position.set(x, -y, 1);
-  for (const color of trace ? [0xb3eadc] : [0xc3e8d6, 0x88cbbe]) {
-    group.add(new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false })));
+  const { colors, duration } = rippleStyles[kind];
+  for (const [index, color] of colors.entries()) {
+    const geometry = kind === 'rain' && index === 2 ? disk : ring;
+    const material = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false });
+    group.add(new THREE.Mesh(geometry, material));
   }
   scene.add(group);
-  const duration = trace ? 1.12 : 1.8;
-  ripples.push({ x, y, group, life: duration, duration, strength, trace });
+  ripples.push({ x, y, group, life: duration, duration, strength, kind });
   if (trace) scares.push({ x, y, life: .72, trace: true });
+}
+
+function drawRipple(ripple) {
+  const progress = 1 - ripple.life / ripple.duration;
+  ripple.group.position.set(ripple.x, -ripple.y, 1);
+  if (ripple.kind === 'rain') {
+    const [first, second, glint] = ripple.group.children;
+    const echo = Math.max(0, (progress - .17) / .83);
+    first.scale.setScalar((1.5 + 26 * progress ** .66) * ripple.strength);
+    first.material.opacity = .51 * (1 - progress) ** 1.45;
+    second.scale.setScalar((1.2 + 19 * echo ** .71) * ripple.strength);
+    second.material.opacity = Math.min(1, echo * 18) * .32 * (1 - echo) ** 1.55;
+    glint.scale.setScalar((.7 + 1.4 * progress) * ripple.strength);
+    glint.material.opacity = .64 * Math.max(0, 1 - progress * 9);
+    return;
+  }
+
+  const radius = (5 + (1 - (1 - progress) ** 2.6) * 62) * ripple.strength;
+  ripple.group.children.forEach((mesh, i) => {
+    mesh.scale.setScalar(radius * (1 - .35 * i));
+    mesh.material.opacity = (1 - progress) ** 1.6 * (ripple.kind === 'trace' ? .38 : .53 - .25 * i);
+  });
 }
 
 function feed(x, y) {
@@ -475,10 +511,10 @@ const rainButton = document.querySelector('#rain');
 let rainMode = 0;
 let raining = false;
 let weatherTimer = 20;
-let nextDrop = 0;
-const rainMaterial = new THREE.MeshBasicMaterial({
-  color: 0xb6dbda, transparent: true, opacity: .58, depthWrite: false
-});
+function rainImpact(x, y, size) {
+  makeRipple(x, y, size, 'rain');
+  if (Math.random() < .09) audio.drop(x / width, .10);
+}
 
 function updateRain(dt) {
   if (rainMode === 0) {
@@ -489,25 +525,7 @@ function updateRain(dt) {
     }
   }
   const active = rainMode === 1 || (rainMode === 0 && raining);
-  nextDrop -= dt;
-  if (active && nextDrop <= 0 && drops.length < 5) {
-    nextDrop = random(.25, .54);
-    const x = random(width * .09, width * .91);
-    const target = random(height * .18, height * .94);
-    const mesh = ellipsoid(scene, rainMaterial, x, 20, 12, .73, random(7, 13), .6);
-    drops.push({ x, y: -20, target, speed: random(290, 440), mesh });
-  }
-  for (let i = drops.length - 1; i >= 0; i--) {
-    const drop = drops[i];
-    drop.y += drop.speed * dt;
-    drop.mesh.position.set(drop.x, -drop.y, 12);
-    if (drop.y >= drop.target) {
-      makeRipple(drop.x, drop.target, .62);
-      if (Math.random() < .3) audio.drop(drop.x / width, .18);
-      drop.mesh.removeFromParent();
-      drops.splice(i, 1);
-    }
-  }
+  water.material.uniforms.rain.value = rainField.update(dt, width, height, active, motionPreference.matches, rainImpact);
   audio.rain(active);
 }
 
@@ -538,13 +556,13 @@ function traceTo(x, y) {
     if (distance < 10) return;
     gesture.dragging = true;
     lastTouchTap = undefined;
-    makeRipple(gesture.x, gesture.y, .53, true);
+    makeRipple(gesture.x, gesture.y, .53, 'trace');
   }
   const spacing = Math.max(18, distance / 16);
   while (distance >= spacing) {
     gesture.x += dx * spacing / distance;
     gesture.y += dy * spacing / distance;
-    if (insidePond(gesture.x, gesture.y)) makeRipple(gesture.x, gesture.y, .53, true);
+    if (insidePond(gesture.x, gesture.y)) makeRipple(gesture.x, gesture.y, .53, 'trace');
     dx = x - gesture.x;
     dy = y - gesture.y;
     distance = Math.hypot(dx, dy);
@@ -586,7 +604,7 @@ canvas.addEventListener('pointerup', event => {
     feed(x, y);
   } else {
     lastTouchTap = { x, y, time: event.timeStamp };
-    makeRipple(x, y, .42, true);
+    makeRipple(x, y, .42, 'trace');
   }
 });
 function cancelGesture(event) {
@@ -631,15 +649,7 @@ function frame(now) {
     crumb.mesh.position.set(crumb.x, -crumb.y, 2);
     crumb.mesh.scale.setScalar(crumb.size * Math.min(1, crumb.life));
   });
-  updateTransient(ripples, dt, ripple => {
-    const progress = 1 - ripple.life / ripple.duration;
-    const radius = (5 + (1 - (1 - progress) ** 2.6) * 62) * ripple.strength;
-    ripple.group.position.set(ripple.x, -ripple.y, 1);
-    ripple.group.children.forEach((mesh, i) => {
-      mesh.scale.set(radius * (1 - .35 * i), radius * (1 - .35 * i), 1);
-      mesh.material.opacity = (1 - progress) ** 1.6 * (ripple.trace ? .38 : .53 - .25 * i);
-    });
-  });
+  updateTransient(ripples, dt, drawRipple);
   renderer.render(scene, camera);
 }
 
